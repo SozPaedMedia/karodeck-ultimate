@@ -1,0 +1,1712 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KaroDeck v4.2 – Volltrack & LRCLIB Stage</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      background: radial-gradient(circle at top, #172033 0%, #090d16 55%, #05070c 100%);
+      color: #f1f5f9;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .lyrics-scroll {
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: #334155 transparent;
+    }
+    .lyric-line {
+      transition: transform 180ms ease, opacity 180ms ease, color 180ms ease;
+      opacity: 0.38;
+      transform: scale(0.96);
+    }
+    .lyric-line.active {
+      opacity: 1;
+      color: #38bdf8;
+      transform: scale(1.03);
+      text-shadow: 0 0 28px rgba(56, 189, 248, 0.35);
+      font-weight: 800;
+    }
+    .lyric-line.past {
+      opacity: 0.24;
+    }
+    body.stage-fullscreen header,
+    body.stage-fullscreen .hide-in-fs {
+      display: none !important;
+    }
+    body.stage-fullscreen #lyricsContainer {
+      height: 76vh !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Warning banner for file:// or localhost -->
+  <div id="envWarning" class="hidden bg-red-900/90 border-b border-red-500 px-4 py-3 text-sm text-red-100">
+    <strong class="font-bold">Falsche Start-Adresse:</strong>
+    <span id="envWarningText"></span>
+  </div>
+
+  <!-- Autoplay unlock banner -->
+  <div id="autoplayBanner" class="hidden bg-amber-600/25 border-b border-amber-400/50 px-4 py-2.5 text-sm text-amber-100 flex items-center justify-between gap-3">
+    <span>Der Browser blockiert gerade die Audioausgabe. Ein Klick schaltet den Ton fürs Spotify SDK frei.</span>
+    <button id="btnUnlockAudio" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs shrink-0">
+      Ton freischalten
+    </button>
+  </div>
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-950/75 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-emerald-400 flex items-center justify-center font-black text-slate-950 shadow-lg">
+          KD
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base tracking-tight">KaroDeck</h1>
+            <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">v4.2</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Volltrack SDK · Multi-Stage LRCLIB</p>
+        </div>
+      </div>
+
+      <div class="flex items-center flex-wrap gap-2 text-xs">
+        <span id="authBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span>Nicht eingeloggt</span>
+        </span>
+        <span id="sdkBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+          <span>SDK aus</span>
+        </span>
+      </div>
+    </div>
+
+    <nav class="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto pb-0">
+      <button data-tab="stage" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-sky-400 text-sky-300 whitespace-nowrap">Bühne</button>
+      <button data-tab="search" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap">Suche & Queue</button>
+      <button data-tab="lyrics" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap">Texte & LRCLIB</button>
+      <button data-tab="setup" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap">Setup & Diagnose</button>
+    </nav>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-4 flex flex-col gap-4">
+
+    <!-- Error / Status Toast -->
+    <div id="statusAlert" class="hidden rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3">
+      <span id="statusAlertText"></span>
+      <button onclick="hideAlert()" class="text-xs opacity-75 hover:opacity-100 px-1.5">✕</button>
+    </div>
+
+    <!-- TAB 1: STAGE -->
+    <section id="tab-stage" class="tab-panel flex flex-col gap-4">
+      <!-- Top info bar -->
+      <div class="hide-in-fs flex flex-wrap items-center justify-between gap-4 bg-slate-900/75 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center gap-4 min-w-0">
+          <img id="stageCover" src="" alt="" class="w-16 h-16 rounded-xl object-cover bg-slate-800 border border-slate-700 hidden" />
+          <div id="stageCoverPlaceholder" class="w-16 h-16 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-500 text-2xl shrink-0">♪</div>
+          <div class="min-w-0">
+            <h2 id="stageTitle" class="text-lg font-bold truncate">Noch kein Song gewählt</h2>
+            <p id="stageArtist" class="text-sm text-slate-400 truncate">Starte unter „Suche & Queue“ einen Titel</p>
+            <div class="flex flex-wrap items-center gap-2 mt-1">
+              <span id="trackSourceBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Bereit</span>
+              <span id="lyricsBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Lyrics: –</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnTransferHere" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold">
+            Vom Handy übernehmen
+          </button>
+          <button id="btnReloadLyrics" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium">
+            Text neu laden
+          </button>
+          <button id="btnFullscreen" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium" title="Taste F">
+            Vollbild (F)
+          </button>
+        </div>
+      </div>
+
+      <!-- Lyrics Display -->
+      <div class="relative bg-slate-950/75 border border-slate-800/90 rounded-3xl overflow-hidden shadow-2xl">
+        <div id="lyricsStatusOverlay" class="px-4 py-2 border-b border-slate-800/70 bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+          <span id="lyricsStatusText">Warte auf Song…</span>
+          <div class="flex items-center gap-3">
+            <label class="flex items-center gap-1.5">
+              <span>Aa</span>
+              <input id="fontSizeSlider" type="range" min="18" max="54" value="30" class="w-20 accent-sky-400" />
+            </label>
+            <div class="flex items-center gap-1">
+              <button id="btnOffsetMinus" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" title="Taste [">−0,2s</button>
+              <span id="offsetDisplay" class="font-mono w-12 text-center text-sky-300">0,0s</span>
+              <button id="btnOffsetPlus" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700" title="Taste ]">+0,2s</button>
+            </div>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="chkAutoNext" type="checkbox" checked class="accent-emerald-400" />
+              <span>Auto-Nächster</span>
+            </label>
+            <button id="btnExitFs" class="hidden px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">Beenden</button>
+          </div>
+        </div>
+
+        <div id="lyricsContainer" class="lyrics-scroll h-[50vh] min-h-[300px] overflow-y-auto px-6 py-[18vh] text-center space-y-5">
+          <p class="text-slate-500 text-lg">Wähle einen Song aus oder drücke unten auf Play – die Texte werden automatisch von LRCLIB geladen.</p>
+        </div>
+      </div>
+
+      <!-- Player controls -->
+      <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
+        <div class="flex items-center gap-3 text-xs font-mono text-slate-400">
+          <span id="timeCurrent" class="w-11 text-right">0:00</span>
+          <input id="seekBar" type="range" min="0" max="1000" value="0" class="flex-1 accent-sky-400 cursor-pointer" />
+          <span id="timeDuration" class="w-11">0:00</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-2">
+            <button id="btnPrev" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm">⏮</button>
+            <button id="btnPlayPause" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm min-w-[100px]">▶ Play</button>
+            <button id="btnNext" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm">⏭</button>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs text-slate-300">
+            <span>Lautstärke</span>
+            <input id="volumeSlider" type="range" min="0" max="100" value="75" class="w-28 accent-emerald-400" />
+            <span id="volumeText" class="font-mono w-9">75%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SEARCH & QUEUE -->
+    <section id="tab-search" class="tab-panel hidden flex flex-col gap-4">
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <h2 class="font-bold text-base mb-3">Song bei Spotify suchen</h2>
+        <form id="searchForm" class="flex gap-2">
+          <input id="searchInput" type="text" placeholder="Interpret oder Titel (z. B. Die Ärzte Schrei nach Liebe)"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-sky-400" />
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm">
+            Suchen
+          </button>
+        </form>
+        <p id="searchHint" class="text-xs text-slate-400 mt-2">Tipp: Klick auf ▶ für sofortigen Volltrack-Start oder auf + zum Einreihen.</p>
+        <div id="searchResults" class="mt-4 divide-y divide-slate-800/80"></div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="font-bold text-base">Warteschlange (<span id="queueCount">0</span>)</h2>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <button id="btnPreloadQueue" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 font-medium">
+              Alle Texte vorladen
+            </button>
+            <button id="btnExportQueue" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">
+              JSON Export
+            </button>
+            <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer">
+              JSON Import
+              <input id="importQueueInput" type="file" accept=".json" class="hidden" />
+            </label>
+            <button id="btnClearQueue" class="px-3 py-1.5 rounded-lg bg-red-950/60 hover:bg-red-900/70 border border-red-800/60 text-red-200">
+              Leeren
+            </button>
+          </div>
+        </div>
+        <div id="queueList" class="divide-y divide-slate-800/80 text-sm">
+          <p class="text-slate-500 py-3">Noch keine Songs in der Queue.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LYRICS & LRCLIB -->
+    <section id="tab-lyrics" class="tab-panel hidden flex flex-col gap-4">
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <h2 class="font-bold text-base mb-1">Manuelle LRCLIB-Suche</h2>
+        <p class="text-xs text-slate-400 mb-3">Falls der automatische Treffer nicht passt, kannst du hier gezielt nach einer anderen Version suchen und per Klick übernehmen.</p>
+        <form id="lrcSearchForm" class="flex flex-wrap gap-2">
+          <input id="lrcArtistInput" type="text" placeholder="Interpret" class="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-sky-400" />
+          <input id="lrcTitleInput" type="text" placeholder="Songtitel" class="flex-1 min-w-[180px] bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-sky-400" />
+          <button type="submit" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm">LRCLIB durchsuchen</button>
+        </form>
+        <div id="lrcCandidates" class="mt-4 space-y-2 text-sm">
+          <p class="text-slate-500">Noch keine Kandidaten geladen.</p>
+        </div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <h2 class="font-bold text-base mb-1">Eigenen Text einfügen oder per Taste „T“ eintakten</h2>
+        <p class="text-xs text-slate-400 mb-3">Du kannst fertiges LRC (mit <code>[00:12.30]</code>) oder normalen Rohtext einfügen.</p>
+        <textarea id="customLyricsInput" rows="6" placeholder="Textzeilen hier einfügen..."
+          class="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-sm font-mono focus:outline-none focus:border-sky-400"></textarea>
+        <div class="flex flex-wrap items-center gap-2 mt-3">
+          <button id="btnApplyCustomLyrics" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">
+            Für aktuellen Song übernehmen
+          </button>
+          <button id="btnStartTapSync" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm">
+            Tap-to-Sync starten (Taste T)
+          </button>
+          <button id="btnTapNow" class="hidden px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm">
+            Zeile jetzt setzen (T)
+          </button>
+        </div>
+        <div id="tapSyncStatus" class="hidden mt-3 text-xs text-amber-200 bg-amber-500/15 border border-amber-400/30 rounded-xl p-3"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETUP & DIAGNOSTICS -->
+    <section id="tab-setup" class="tab-panel hidden flex flex-col gap-4">
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-4">
+        <h2 class="font-bold text-base">Spotify-Verbindung (PKCE OAuth + Web Playback SDK)</h2>
+
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Redirect URI (muss exakt so im Spotify Developer Dashboard stehen)</label>
+          <div class="flex gap-2">
+            <input id="redirectUriBox" type="text" readonly class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-emerald-300" />
+            <button id="btnCopyRedirect" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs">Kopieren</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Spotify Kunden-ID (Client ID – kein Secret nötig)</label>
+          <input id="clientIdInput" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono focus:outline-none focus:border-sky-400" />
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button id="btnLogin" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">
+            Mit Spotify einloggen
+          </button>
+          <button id="btnReconnectSdk" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm">
+            SDK neu verbinden
+          </button>
+          <button id="btnLogout" class="px-4 py-2.5 rounded-xl bg-red-950/70 hover:bg-red-900/80 border border-red-800/70 text-red-200 text-sm">
+            Ausloggen / Token löschen
+          </button>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-800">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1">
+            <div class="text-slate-400">Account / Abo</div>
+            <div id="diagAccount" class="font-mono text-slate-200">–</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-1">
+            <div class="text-slate-400">SDK Device-ID</div>
+            <div id="diagDevice" class="font-mono text-slate-200 break-all">–</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-bold text-base">Live-Diagnoseprotokoll</h2>
+          <div class="flex gap-2 text-xs">
+            <button id="btnTestLrclib" class="px-3 py-1 rounded-lg bg-sky-500/20 border border-sky-400/30 text-sky-200">LRCLIB-Test</button>
+            <button id="btnClearLog" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700">Leeren</button>
+          </div>
+        </div>
+        <pre id="diagLog" class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-slate-300 h-60 overflow-y-auto whitespace-pre-wrap"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const DEFAULT_CLIENT_ID = 'a7637dcd1eef48758605ce7fdbed9a3b';
+      const REDIRECT_URI = window.location.origin + window.location.pathname;
+      const SCOPES = [
+        'streaming',
+        'user-read-email',
+        'user-read-private',
+        'user-read-playback-state',
+        'user-modify-playback-state',
+        'user-read-currently-playing'
+      ].join(' ');
+
+      const LS = {
+        clientId: 'kd42_client_id',
+        accessToken: 'kd42_access_token',
+        refreshToken: 'kd42_refresh_token',
+        expiresAt: 'kd42_expires_at',
+        pkceVerifier: 'kd42_pkce_verifier',
+        pkceState: 'kd42_pkce_state',
+        queue: 'kd42_queue',
+        lyricsPrefix: 'kd42_lrc_',
+        volume: 'kd42_volume',
+        fontSize: 'kd42_font_size'
+      };
+
+      const state = {
+        player: null,
+        sdkLoaded: false,
+        sdkScriptAdded: false,
+        deviceId: null,
+        accountName: null,
+        accountProduct: null,
+        currentTrack: null,
+        paused: true,
+        durationMs: 0,
+        lastSyncPosMs: 0,
+        lastSyncPerf: 0,
+        playbackSource: 'none', // 'sdk' | 'remote' | 'none'
+        lyrics: null, // { lines: [{timeMs, text}], mode: 'sync'|'plain'|'instrumental'|'none', label: '' }
+        lyricsReqId: 0,
+        lyricsAbort: null,
+        lastActiveIdx: -1,
+        offsetMs: 0,
+        candidates: [],
+        queue: [],
+        refreshPromise: null,
+        tapSync: null, // { lines: [], idx: 0, stamped: [] }
+        lastEndedTrackUri: null,
+        isSeeking: false,
+        remotePollCounter: 0
+      };
+
+      const $ = id => document.getElementById(id);
+
+      function log(msg, level = 'INFO') {
+        const ts = new Date().toLocaleTimeString('de-DE');
+        const line = `[${ts}] [${level}] ${msg}`;
+        const el = $('diagLog');
+        if (el) {
+          el.textContent += (el.textContent ? '\n' : '') + line;
+          el.scrollTop = el.scrollHeight;
+        }
+        if (level === 'ERR') console.error(line);
+        else console.log(line);
+      }
+
+      function showAlert(msg, kind = 'info') {
+        const box = $('statusAlert');
+        const txt = $('statusAlertText');
+        const styles = {
+          error: 'bg-red-950/90 border-red-500/60 text-red-100',
+          warn: 'bg-amber-950/90 border-amber-400/50 text-amber-100',
+          ok: 'bg-emerald-950/90 border-emerald-400/50 text-emerald-100',
+          info: 'bg-slate-900 border-sky-400/50 text-sky-100'
+        };
+        box.className = `rounded-xl border px-4 py-3 text-sm flex items-start justify-between gap-3 ${styles[kind] || styles.info}`;
+        txt.textContent = msg;
+        box.classList.remove('hidden');
+      }
+
+      window.hideAlert = () => $('statusAlert').classList.add('hidden');
+
+      function setBadge(el, colorClass, text) {
+        el.innerHTML = '';
+        const dot = document.createElement('span');
+        dot.className = `w-2 h-2 rounded-full ${colorClass}`;
+        const span = document.createElement('span');
+        span.textContent = text;
+        el.append(dot, span);
+      }
+
+      function formatMs(ms) {
+        const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function escapeHtml(s) {
+        return String(s ?? '').replace(/[&<>"']/g, ch => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[ch]));
+      }
+
+      function switchTab(name) {
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        const target = $(`tab-${name}`);
+        if (target) target.classList.remove('hidden');
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          const active = btn.dataset.tab === name;
+          btn.classList.toggle('border-sky-400', active);
+          btn.classList.toggle('text-sky-300', active);
+          btn.classList.toggle('border-transparent', !active);
+          btn.classList.toggle('text-slate-400', !active);
+        });
+      }
+
+      // ---------- ENVIRONMENT CHECK ----------
+      function checkEnvironment() {
+        $('redirectUriBox').value = REDIRECT_URI;
+        const warn = $('envWarning');
+        const txt = $('envWarningText');
+        if (window.location.protocol === 'file:') {
+          txt.textContent = 'Du hast die Datei per Doppelklick geöffnet (file://). So funktionieren weder Spotify-Login noch Volltracks. Starte den Python-Server im Ordner Karaoke und öffne http://127.0.0.1:8000/karodeck-ultimate.html.';
+          warn.classList.remove('hidden');
+          log('Warnung: Datei über file:// gestartet', 'ERR');
+        } else if (window.location.hostname === 'localhost') {
+          txt.textContent = 'Spotify lehnt "localhost" ab. Öffne die Seite über http://127.0.0.1:8000/karodeck-ultimate.html.';
+          warn.classList.remove('hidden');
+          log('Warnung: localhost statt 127.0.0.1', 'ERR');
+        } else {
+          log(`Origin OK: ${REDIRECT_URI}`);
+        }
+      }
+
+      // ---------- PKCE AUTH ----------
+      function randomString(len = 64) {
+        const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+        const arr = new Uint8Array(len);
+        crypto.getRandomValues(arr);
+        return Array.from(arr, x => chars[x % chars.length]).join('');
+      }
+
+      async function sha256Base64Url(input) {
+        const data = new TextEncoder().encode(input);
+        const digest = await crypto.subtle.digest('SHA-256', data);
+        return btoa(String.fromCharCode(...new Uint8Array(digest)))
+          .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      async function startLogin() {
+        if (!window.crypto || !window.crypto.subtle) {
+          showAlert('Dein Browser sperrt WebCrypto auf dieser Adresse. Öffne die App zwingend über http://127.0.0.1:8000/...', 'error');
+          return;
+        }
+        const clientId = $('clientIdInput').value.trim();
+        if (!clientId) {
+          showAlert('Bitte erst die Spotify Kunden-ID (Client ID) eintragen.', 'warn');
+          return;
+        }
+        localStorage.setItem(LS.clientId, clientId);
+        const verifier = randomString(64);
+        const challenge = await sha256Base64Url(verifier);
+        const oauthState = randomString(20);
+        localStorage.setItem(LS.pkceVerifier, verifier);
+        localStorage.setItem(LS.pkceState, oauthState);
+
+        const params = new URLSearchParams({
+          response_type: 'code',
+          client_id: clientId,
+          scope: SCOPES,
+          redirect_uri: REDIRECT_URI,
+          code_challenge_method: 'S256',
+          code_challenge: challenge,
+          state: oauthState
+        });
+        log('Weiterleitung zu Spotify OAuth…');
+        window.location.href = `https://accounts.spotify.com/authorize?${params.toString()}`;
+      }
+
+      async function handleOAuthCallback() {
+        const url = new URL(window.location.href);
+        const error = url.searchParams.get('error');
+        const code = url.searchParams.get('code');
+        const returnedState = url.searchParams.get('state');
+        if (error) {
+          history.replaceState({}, document.title, REDIRECT_URI);
+          showAlert(`Spotify-Login abgelehnt: ${error}`, 'error');
+          log(`OAuth Fehler: ${error}`, 'ERR');
+          return false;
+        }
+        if (!code) return false;
+
+        const savedState = localStorage.getItem(LS.pkceState);
+        const verifier = localStorage.getItem(LS.pkceVerifier);
+        const clientId = localStorage.getItem(LS.clientId) || DEFAULT_CLIENT_ID;
+        history.replaceState({}, document.title, REDIRECT_URI);
+
+        if (!verifier || (savedState && returnedState !== savedState)) {
+          showAlert('Login-Status passte nicht zusammen (evtl. alter Tab). Bitte erneut auf „Mit Spotify einloggen“ klicken.', 'warn');
+          log('OAuth State/Verifier ungültig', 'ERR');
+          return false;
+        }
+
+        const res = await fetch('https://accounts.spotify.com/api/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: clientId,
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: REDIRECT_URI,
+            code_verifier: verifier
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          const msg = data.error_description || data.error || `HTTP ${res.status}`;
+          showAlert(`Token-Tausch fehlgeschlagen: ${msg}`, 'error');
+          log(`Token-Tausch fehlgeschlagen: ${msg}`, 'ERR');
+          return false;
+        }
+        saveTokens(data);
+        localStorage.removeItem(LS.pkceVerifier);
+        localStorage.removeItem(LS.pkceState);
+        log('Spotify Login erfolgreich (Token gespeichert).');
+        return true;
+      }
+
+      function saveTokens(data) {
+        localStorage.setItem(LS.accessToken, data.access_token);
+        if (data.refresh_token) localStorage.setItem(LS.refreshToken, data.refresh_token);
+        const ttl = (data.expires_in || 3600) - 60;
+        localStorage.setItem(LS.expiresAt, String(Date.now() + ttl * 1000));
+      }
+
+      function clearTokens() {
+        localStorage.removeItem(LS.accessToken);
+        localStorage.removeItem(LS.refreshToken);
+        localStorage.removeItem(LS.expiresAt);
+      }
+
+      async function getValidToken() {
+        const token = localStorage.getItem(LS.accessToken);
+        const expiresAt = Number(localStorage.getItem(LS.expiresAt) || 0);
+        const refreshToken = localStorage.getItem(LS.refreshToken);
+        if (!token) return null;
+        if (Date.now() < expiresAt - 30000) return token;
+        if (!refreshToken) return null;
+
+        if (!state.refreshPromise) {
+          state.refreshPromise = (async () => {
+            const clientId = localStorage.getItem(LS.clientId) || DEFAULT_CLIENT_ID;
+            log('Aktualisiere Spotify-Token…');
+            const res = await fetch('https://accounts.spotify.com/api/token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                client_id: clientId,
+                grant_type: 'refresh_token',
+                refresh_token: refreshToken
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.access_token) {
+              log(`Token-Refresh fehlgeschlagen: ${data.error_description || res.status}`, 'ERR');
+              clearTokens();
+              setBadge($('authBadge'), 'bg-red-500', 'Login abgelaufen');
+              return null;
+            }
+            saveTokens(data);
+            log('Token erfolgreich erneuert.');
+            return data.access_token;
+          })().finally(() => { state.refreshPromise = null; });
+        }
+        return state.refreshPromise;
+      }
+
+      async function spotifyApi(path, options = {}) {
+        const token = await getValidToken();
+        if (!token) throw new Error('Nicht bei Spotify eingeloggt. Bitte unter „Setup & Diagnose“ anmelden.');
+        const res = await fetch(`https://api.spotify.com/v1${path}`, {
+          ...options,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(options.headers || {})
+          }
+        });
+        if (res.status === 204 || res.status === 202) return { ok: true, status: res.status, data: null };
+        const text = await res.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+        if (!res.ok) {
+          const reason = data?.error?.message || (typeof data === 'string' && data) || `HTTP ${res.status}`;
+          const err = new Error(reason);
+          err.status = res.status;
+          throw err;
+        }
+        return { ok: true, status: res.status, data };
+      }
+
+      async function fetchProfile() {
+        try {
+          const { data } = await spotifyApi('/me');
+          state.accountName = data.display_name || data.id;
+          state.accountProduct = data.product || 'Personal-API (ohne Abo-Feld)';
+          $('diagAccount').textContent = `${state.accountName} (${state.accountProduct})`;
+          if (data.product && data.product !== 'premium') {
+            setBadge($('authBadge'), 'bg-amber-400', `${state.accountName} (kein Premium!)`);
+            showAlert('Achtung: Spotify meldet kein aktives Premium-Abo auf diesem Konto. Volltracks im Web Playback SDK laufen nur mit Premium.', 'warn');
+            log(`Warnung: Account-Typ ist "${data.product}"`, 'ERR');
+          } else {
+            setBadge($('authBadge'), 'bg-emerald-400', `${state.accountName} · Verbunden`);
+            log(`Profil OK: ${state.accountName}`);
+          }
+        } catch (err) {
+          setBadge($('authBadge'), 'bg-red-500', 'Auth-Fehler');
+          log(`Profil-Abruf fehlgeschlagen: ${err.message}`, 'ERR');
+        }
+      }
+
+      // ---------- SPOTIFY WEB PLAYBACK SDK ----------
+      function loadSpotifySdk() {
+        if (state.sdkScriptAdded) {
+          if (window.Spotify) initPlayerInstance();
+          return;
+        }
+        state.sdkScriptAdded = true;
+        setBadge($('sdkBadge'), 'bg-amber-400', 'SDK lädt…');
+        window.onSpotifyWebPlaybackSDKReady = () => {
+          state.sdkLoaded = true;
+          log('Spotify Web Playback SDK geladen.');
+          initPlayerInstance();
+        };
+        const s = document.createElement('script');
+        s.src = 'https://sdk.scdn.co/spotify-player.js';
+        s.async = true;
+        s.onerror = () => {
+          setBadge($('sdkBadge'), 'bg-red-500', 'SDK blockiert');
+          showAlert('spotify-player.js konnte nicht geladen werden (Werbeblocker oder Firewall?).', 'error');
+          log('Konnte spotify-player.js nicht laden', 'ERR');
+        };
+        document.head.appendChild(s);
+      }
+
+      function initPlayerInstance() {
+        if (state.player) {
+          try { state.player.disconnect(); } catch {}
+          state.player = null;
+        }
+        const initialVol = Number($('volumeSlider').value) / 100;
+        const player = new Spotify.Player({
+          name: 'KaroDeck v4.2 Stage',
+          getOAuthToken: cb => {
+            getValidToken().then(tok => { if (tok) cb(tok); });
+          },
+          volume: initialVol
+        });
+
+        player.addListener('ready', ({ device_id }) => {
+          state.deviceId = device_id;
+          $('diagDevice').textContent = device_id;
+          setBadge($('sdkBadge'), 'bg-emerald-400', 'SDK BEREIT');
+          log(`SDK bereit! Device-ID: ${device_id}`);
+        });
+
+        player.addListener('not_ready', ({ device_id }) => {
+          if (state.deviceId === device_id) state.deviceId = null;
+          setBadge($('sdkBadge'), 'bg-amber-400', 'SDK offline');
+          log(`SDK Gerät nicht bereit: ${device_id}`, 'ERR');
+        });
+
+        player.addListener('initialization_error', ({ message }) => {
+          setBadge($('sdkBadge'), 'bg-red-500', 'DRM / Init-Fehler');
+          showAlert(`Spotify SDK Init-Fehler: ${message}. Prüfe, ob DRM/Widevine im Browser erlaubt ist (z. B. Brave Shields aus, Chrome/Edge nutzen).`, 'error');
+          log(`SDK initialization_error: ${message}`, 'ERR');
+        });
+
+        player.addListener('authentication_error', ({ message }) => {
+          setBadge($('sdkBadge'), 'bg-red-500', 'SDK Auth-Fehler');
+          showAlert(`Spotify SDK Auth-Fehler: ${message}. Bitte unter „Setup & Diagnose“ neu einloggen.`, 'error');
+          log(`SDK authentication_error: ${message}`, 'ERR');
+        });
+
+        player.addListener('account_error', ({ message }) => {
+          setBadge($('sdkBadge'), 'bg-red-500', 'Premium nötig');
+          showAlert(`Spotify Konto-Fehler: ${message}. Das Web Playback SDK verlangt Spotify Premium.`, 'error');
+          log(`SDK account_error: ${message}`, 'ERR');
+        });
+
+        player.addListener('playback_error', ({ message }) => {
+          showAlert(`Wiedergabe-Fehler vom SDK: ${message}`, 'error');
+          log(`SDK playback_error: ${message}`, 'ERR');
+        });
+
+        player.addListener('autoplay_failed', () => {
+          $('autoplayBanner').classList.remove('hidden');
+          log('Autoplay blockiert – Nutzer-Klick nötig.', 'ERR');
+        });
+
+        player.addListener('player_state_changed', s => {
+          if (!s) {
+            if (state.playbackSource === 'sdk') {
+              state.playbackSource = 'none';
+              state.paused = true;
+            }
+            return;
+          }
+          const wasPlaying = !state.paused && state.playbackSource === 'sdk';
+          const prevPos = state.lastSyncPosMs;
+          const prevUri = state.currentTrack?.uri;
+          const t = s.track_window?.current_track;
+          if (!t) return;
+
+          state.playbackSource = 'sdk';
+          state.paused = s.paused;
+          state.durationMs = s.duration || t.duration_ms || 0;
+          state.lastSyncPosMs = s.position || 0;
+          state.lastSyncPerf = performance.now();
+
+          const trackObj = {
+            id: t.id,
+            uri: t.uri,
+            title: t.name,
+            artist: (t.artists || []).map(a => a.name).join(', '),
+            primaryArtist: t.artists?.[0]?.name || '',
+            album: t.album?.name || '',
+            cover: t.album?.images?.[0]?.url || '',
+            durationMs: state.durationMs
+          };
+
+          const trackChanged = trackObj.uri !== prevUri;
+          if (trackChanged) {
+            state.currentTrack = trackObj;
+            state.lastEndedTrackUri = null;
+            updateStageMeta(trackObj, 'SDK Volltrack');
+            log(`SDK Track aktiv: ${trackObj.artist} – ${trackObj.title} (${formatMs(trackObj.durationMs)})`);
+            if (trackObj.durationMs > 0 && trackObj.durationMs <= 32000) {
+              showAlert('Hinweis: Dieser Titel ist laut Spotify selbst nur ca. 30 Sekunden lang (z. B. Intro/Skit).', 'warn');
+            }
+            fetchLyricsForTrack(trackObj, false);
+          }
+
+          updatePlayPauseButton();
+
+          // Detect natural track end for Auto-Next
+          if (!trackChanged && wasPlaying && s.paused && s.position === 0 && prevPos > 5000 && state.lastEndedTrackUri !== trackObj.uri) {
+            state.lastEndedTrackUri = trackObj.uri;
+            if ($('chkAutoNext').checked && state.queue.length > 0) {
+              log('Song beendet → starte nächsten Titel aus Queue.');
+              playNextInQueue();
+            }
+          }
+        });
+
+        player.connect().then(ok => {
+          log(`player.connect() -> ${ok ? 'verbunden' : 'fehlgeschlagen'}`);
+        });
+        state.player = player;
+      }
+
+      async function playSpotifyTrack(trackObj) {
+        // Must happen synchronously inside user click handler for autoplay!
+        if (state.player && typeof state.player.activateElement === 'function') {
+          try { state.player.activateElement(); } catch {}
+        }
+        $('autoplayBanner').classList.add('hidden');
+
+        if (!state.deviceId) {
+          showAlert('Das Spotify SDK ist noch nicht bereit. Warte kurz, bis oben „SDK BEREIT“ grün leuchtet (oder klick unter Setup auf „SDK neu verbinden“).', 'warn');
+          log('Play abgebrochen: noch keine SDK Device-ID vorhanden', 'ERR');
+          return;
+        }
+
+        // Update UI and fetch lyrics immediately
+        state.currentTrack = trackObj;
+        state.durationMs = trackObj.durationMs || 0;
+        state.lastSyncPosMs = 0;
+        state.lastSyncPerf = performance.now();
+        updateStageMeta(trackObj, 'SDK startet…');
+        switchTab('stage');
+        fetchLyricsForTrack(trackObj, false);
+
+        try {
+          await spotifyApi(`/me/player/play?device_id=${encodeURIComponent(state.deviceId)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ uris: [trackObj.uri], position_ms: 0 })
+          });
+          log(`Volltrack gestartet auf SDK: ${trackObj.title}`);
+        } catch (err) {
+          if (err.status === 404) {
+            log('HTTP 404 beim Start → übertrage Wiedergabegerät zuerst…');
+            try {
+              await spotifyApi('/me/player', {
+                method: 'PUT',
+                body: JSON.stringify({ device_ids: [state.deviceId], play: false })
+              });
+              await new Promise(r => setTimeout(r, 500));
+              await spotifyApi(`/me/player/play?device_id=${encodeURIComponent(state.deviceId)}`, {
+                method: 'PUT',
+                body: JSON.stringify({ uris: [trackObj.uri], position_ms: 0 })
+              });
+              log('Retry nach Transfer erfolgreich.');
+              return;
+            } catch (err2) {
+              err = err2;
+            }
+          }
+          showAlert(`Spotify konnte den Song nicht starten: ${err.message}`, 'error');
+          log(`Start-Fehler: ${err.message} (Status ${err.status || '?'})`, 'ERR');
+        }
+      }
+
+      async function transferFromPhone() {
+        if (state.player && typeof state.player.activateElement === 'function') {
+          try { state.player.activateElement(); } catch {}
+        }
+        if (!state.deviceId) {
+          showAlert('SDK ist noch nicht bereit.', 'warn');
+          return;
+        }
+        try {
+          await spotifyApi('/me/player', {
+            method: 'PUT',
+            body: JSON.stringify({ device_ids: [state.deviceId], play: true })
+          });
+          showAlert('Wiedergabe wurde auf KaroDeck übernommen.', 'ok');
+          log('Playback vom externen Gerät übernommen.');
+        } catch (err) {
+          showAlert(`Konnte Wiedergabe nicht übernehmen: ${err.message}`, 'error');
+          log(`Transfer-Fehler: ${err.message}`, 'ERR');
+        }
+      }
+
+      async function pollRemoteIfIdle() {
+        if (state.playbackSource === 'sdk' && !state.paused) return;
+        const tok = localStorage.getItem(LS.accessToken);
+        if (!tok) return;
+        try {
+          const { data } = await spotifyApi('/me/player/currently-playing');
+          if (!data || !data.item || data.item.type !== 'track') return;
+          if (state.playbackSource === 'sdk' && !state.paused) return;
+
+          const item = data.item;
+          const trackObj = {
+            id: item.id,
+            uri: item.uri,
+            title: item.name,
+            artist: (item.artists || []).map(a => a.name).join(', '),
+            primaryArtist: item.artists?.[0]?.name || '',
+            album: item.album?.name || '',
+            cover: item.album?.images?.[0]?.url || '',
+            durationMs: item.duration_ms || 0
+          };
+          const changed = trackObj.uri !== state.currentTrack?.uri;
+          state.playbackSource = 'remote';
+          state.paused = !data.is_playing;
+          state.durationMs = trackObj.durationMs;
+          state.lastSyncPosMs = data.progress_ms || 0;
+          state.lastSyncPerf = performance.now();
+          if (changed) {
+            state.currentTrack = trackObj;
+            updateStageMeta(trackObj, 'Anderes Spotify-Gerät');
+            fetchLyricsForTrack(trackObj, false);
+          }
+          updatePlayPauseButton();
+        } catch {
+          // Silent ignore during idle poll
+        }
+      }
+
+      function updateStageMeta(track, sourceText) {
+        $('stageTitle').textContent = track.title || 'Unbekannt';
+        $('stageArtist').textContent = track.artist || '';
+        $('timeDuration').textContent = formatMs(track.durationMs);
+        $('trackSourceBadge').textContent = `${formatMs(track.durationMs)} · ${sourceText}`;
+        if (track.cover) {
+          $('stageCover').src = track.cover;
+          $('stageCover').classList.remove('hidden');
+          $('stageCoverPlaceholder').classList.add('hidden');
+        } else {
+          $('stageCover').classList.add('hidden');
+          $('stageCoverPlaceholder').classList.remove('hidden');
+        }
+        $('lrcArtistInput').value = cleanArtistName(track.primaryArtist || track.artist);
+        $('lrcTitleInput').value = cleanTrackTitle(track.title);
+      }
+
+      function updatePlayPauseButton() {
+        $('btnPlayPause').textContent = state.paused ? '▶ Play' : '⏸ Pause';
+      }
+
+      // ---------- SPOTIFY SEARCH & QUEUE ----------
+      async function searchSpotify(query) {
+        const container = $('searchResults');
+        container.innerHTML = '<p class="text-sm text-slate-400 py-3">Suche läuft…</p>';
+        try {
+          const { data } = await spotifyApi(`/search?q=${encodeURIComponent(query)}&type=track&limit=10`);
+          const items = data?.tracks?.items || [];
+          log(`Spotify-Suche "${query}": ${items.length} Treffer.`);
+          if (!items.length) {
+            container.innerHTML = '<p class="text-sm text-slate-500 py-3">Keine Titel gefunden.</p>';
+            return;
+          }
+          container.innerHTML = '';
+          items.forEach(item => {
+            const trackObj = {
+              id: item.id,
+              uri: item.uri,
+              title: item.name,
+              artist: (item.artists || []).map(a => a.name).join(', '),
+              primaryArtist: item.artists?.[0]?.name || '',
+              album: item.album?.name || '',
+              cover: item.album?.images?.[2]?.url || item.album?.images?.[0]?.url || '',
+              durationMs: item.duration_ms || 0
+            };
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-3 py-2.5';
+            row.innerHTML = `
+              <div class="flex items-center gap-3 min-w-0">
+                ${trackObj.cover ? `<img src="${escapeHtml(trackObj.cover)}" class="w-10 h-10 rounded-lg object-cover shrink-0">` : '<div class="w-10 h-10 rounded-lg bg-slate-800 shrink-0"></div>'}
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold truncate">${escapeHtml(trackObj.title)}</div>
+                  <div class="text-xs text-slate-400 truncate">${escapeHtml(trackObj.artist)} · ${formatMs(trackObj.durationMs)}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button class="btn-add px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold" title="In die Queue">+</button>
+                <button class="btn-play px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold">▶</button>
+              </div>
+            `;
+            row.querySelector('.btn-play').addEventListener('click', () => playSpotifyTrack(trackObj));
+            row.querySelector('.btn-add').addEventListener('click', () => {
+              state.queue.push(trackObj);
+              saveQueue();
+              renderQueue();
+              showAlert(`„${trackObj.title}“ zur Warteschlange hinzugefügt.`, 'ok');
+            });
+            container.appendChild(row);
+          });
+        } catch (err) {
+          container.innerHTML = `<p class="text-sm text-red-300 py-3">Fehler: ${escapeHtml(err.message)}</p>`;
+          log(`Spotify-Suche Fehler: ${err.message}`, 'ERR');
+        }
+      }
+
+      function saveQueue() {
+        localStorage.setItem(LS.queue, JSON.stringify(state.queue));
+      }
+
+      function loadQueue() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(LS.queue) || '[]');
+          if (Array.isArray(parsed)) state.queue = parsed;
+        } catch { state.queue = []; }
+        renderQueue();
+      }
+
+      function renderQueue() {
+        $('queueCount').textContent = state.queue.length;
+        const el = $('queueList');
+        if (!state.queue.length) {
+          el.innerHTML = '<p class="text-slate-500 py-3">Noch keine Songs in der Queue.</p>';
+          return;
+        }
+        el.innerHTML = '';
+        state.queue.forEach((t, idx) => {
+          const cached = getCachedLyrics(t);
+          const badge = cached
+            ? (cached.mode === 'sync' ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">SYNC</span>' : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">PLAIN</span>')
+            : '';
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 py-2.5';
+          row.innerHTML = `
+            <div class="min-w-0">
+              <div class="font-medium truncate">${idx + 1}. ${escapeHtml(t.title)} ${badge}</div>
+              <div class="text-xs text-slate-400 truncate">${escapeHtml(t.artist)} · ${formatMs(t.durationMs)}</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button class="q-play px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold">▶</button>
+              <button class="q-del px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-900/70 text-slate-300 text-xs">✕</button>
+            </div>
+          `;
+          row.querySelector('.q-play').addEventListener('click', () => {
+            state.queue.splice(idx, 1);
+            saveQueue();
+            renderQueue();
+            playSpotifyTrack(t);
+          });
+          row.querySelector('.q-del').addEventListener('click', () => {
+            state.queue.splice(idx, 1);
+            saveQueue();
+            renderQueue();
+          });
+          el.appendChild(row);
+        });
+      }
+
+      function playNextInQueue() {
+        if (!state.queue.length) return;
+        const next = state.queue.shift();
+        saveQueue();
+        renderQueue();
+        playSpotifyTrack(next);
+      }
+
+      // ---------- MULTI-STAGE LRCLIB ENGINE ----------
+      function cleanTrackTitle(raw) {
+        if (!raw) return '';
+        const cleaned = raw
+          .replace(/\s*[\(\[].*?(remaster|radio edit|single version|album version|explicit|clean|deluxe|anniversary|mono|stereo|mix|edit|version|bonus|live|acoustic|feat\.?|ft\.?|with ).*?[\)\]]/gi, '')
+          .replace(/\s*-\s*(remaster(ed)?(\s*\d{4})?|radio edit|single version|album version|mono|stereo|\d{4}\s*(mix|remaster|version)|live.*|acoustic.*|bonus track.*|deluxe.*|explicit.*|from .*).*$/gi, '')
+          .replace(/\s+(feat\.?|ft\.?)\s+.+$/gi, '')
+          .replace(/[’‘]/g, "'")
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        return cleaned || raw.trim();
+      }
+
+      function cleanArtistName(raw) {
+        if (!raw) return '';
+        const part = raw.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].replace(/[’‘]/g, "'").trim();
+        return part || raw.trim();
+      }
+
+      function normStr(s) {
+        return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+      }
+
+      function trackCacheKey(t) {
+        return LS.lyricsPrefix + (t.id || normStr(`${t.artist}_${t.title}`));
+      }
+
+      function getCachedLyrics(t) {
+        try {
+          const raw = localStorage.getItem(trackCacheKey(t));
+          return raw ? JSON.parse(raw) : null;
+        } catch { return null; }
+      }
+
+      function saveCachedLyrics(t, payload) {
+        try {
+          localStorage.setItem(trackCacheKey(t), JSON.stringify(payload));
+        } catch (e) {
+          log(`Cache voll oder gesperrt: ${e.message}`, 'ERR');
+        }
+      }
+
+      async function fetchJsonWithTimeout(url, signal, timeoutMs = 8000) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        const onOuterAbort = () => ctrl.abort();
+        if (signal) signal.addEventListener('abort', onOuterAbort, { once: true });
+        try {
+          // Intentionally NO custom headers so CORS preflight is skipped!
+          const res = await fetch(url, { signal: ctrl.signal });
+          if (res.status === 404) return { status: 404, data: null };
+          if (!res.ok) return { status: res.status, data: null };
+          const data = await res.json();
+          return { status: res.status, data };
+        } finally {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener('abort', onOuterAbort);
+        }
+      }
+
+      function scoreCandidate(item, targetSec, cleanTitle, primaryArtist) {
+        let score = 0;
+        if (item.syncedLyrics && item.syncedLyrics.trim()) score += 120;
+        else if (item.plainLyrics && item.plainLyrics.trim()) score += 35;
+        else if (item.instrumental) score -= 50;
+        else score -= 100;
+
+        const nt = normStr(cleanTitle);
+        const it = normStr(item.trackName || item.name);
+        if (nt && it) {
+          if (nt === it) score += 60;
+          else if (it.includes(nt) || nt.includes(it)) score += 30;
+        }
+
+        const na = normStr(primaryArtist);
+        const ia = normStr(item.artistName);
+        if (na && ia) {
+          if (na === ia) score += 50;
+          else if (ia.includes(na) || na.includes(ia)) score += 25;
+        }
+
+        if (targetSec > 0 && item.duration) {
+          const diff = Math.abs(item.duration - targetSec);
+          if (diff <= 3) score += 50;
+          else if (diff <= 8) score += 25;
+          else if (diff <= 15) score += 10;
+          else if (diff > 30) score -= 35;
+        }
+        return score;
+      }
+
+      function parseLrc(raw) {
+        const lines = [];
+        let offsetHeaderMs = 0;
+        for (const rawLine of raw.split(/\r?\n/)) {
+          const offMatch = rawLine.match(/^\[offset:\s*([+-]?\d+)\s*\]$/i);
+          if (offMatch) {
+            offsetHeaderMs = parseInt(offMatch[1], 10) || 0;
+            continue;
+          }
+          const timeMatches = [...rawLine.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+          if (!timeMatches.length) continue;
+          const text = rawLine
+            .replace(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g, '')
+            .replace(/<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>/g, '')
+            .trim();
+          for (const m of timeMatches) {
+            const min = parseInt(m[1], 10);
+            const sec = parseInt(m[2], 10);
+            const fracRaw = m[3] || '0';
+            const ms = fracRaw.length === 3 ? parseInt(fracRaw, 10) : parseInt(fracRaw, 10) * (fracRaw.length === 1 ? 100 : 10);
+            const t = Math.max(0, min * 60000 + sec * 1000 + ms + offsetHeaderMs);
+            lines.push({ timeMs: t, text: text || '♪' });
+          }
+        }
+        lines.sort((a, b) => a.timeMs - b.timeMs);
+        return lines;
+      }
+
+      function plainToLines(plain, durationMs) {
+        const rawLines = plain.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (!rawLines.length) return [];
+        const dur = durationMs > 15000 ? durationMs : rawLines.length * 4000;
+        const step = (dur * 0.92) / rawLines.length;
+        const startPad = Math.min(4000, dur * 0.04);
+        return rawLines.map((text, i) => ({
+          timeMs: Math.round(startPad + i * step),
+          text
+        }));
+      }
+
+      function candidateToLyricsPayload(item, durationMs) {
+        if (item.syncedLyrics && item.syncedLyrics.trim()) {
+          const parsed = parseLrc(item.syncedLyrics);
+          if (parsed.length) {
+            return { mode: 'sync', label: `SYNC · ${item.trackName} (${formatMs((item.duration || 0) * 1000)})`, lines: parsed };
+          }
+        }
+        if (item.plainLyrics && item.plainLyrics.trim()) {
+          const parsed = plainToLines(item.plainLyrics, durationMs || (item.duration || 0) * 1000);
+          return { mode: 'plain', label: `PLAIN (geschätzt) · ${item.trackName}`, lines: parsed };
+        }
+        if (item.instrumental) {
+          return { mode: 'instrumental', label: 'INSTRUMENTAL', lines: [{ timeMs: 0, text: 'Instrumental – laut LRCLIB ohne Gesangstext.' }] };
+        }
+        return null;
+      }
+
+      async function findLyricsFromLrclib(track, signal) {
+        const targetSec = track.durationMs ? Math.round(track.durationMs / 1000) : 0;
+        const rawTitle = track.title || '';
+        const rawArtist = track.primaryArtist || track.artist || '';
+        const cTitle = cleanTrackTitle(rawTitle);
+        const cArtist = cleanArtistName(rawArtist);
+        const allCandidates = new Map();
+
+        const addResults = arr => {
+          if (!Array.isArray(arr)) return;
+          for (const item of arr) {
+            if (!item || item.id == null) continue;
+            if (!allCandidates.has(item.id)) allCandidates.set(item.id, item);
+          }
+        };
+
+        // Step 1: exact /api/get
+        try {
+          const q1 = new URLSearchParams({ track_name: rawTitle, artist_name: rawArtist });
+          if (targetSec > 0) q1.set('duration', String(targetSec));
+          const r1 = await fetchJsonWithTimeout(`https://lrclib.net/api/get?${q1}`, signal);
+          log(`LRCLIB #1 /get "${rawArtist} – ${rawTitle}" → HTTP ${r1.status}`);
+          if (r1.data && (r1.data.syncedLyrics || r1.data.plainLyrics)) {
+            addResults([r1.data]);
+            if (r1.data.syncedLyrics) return { list: Array.from(allCandidates.values()), networkErr: null };
+          }
+        } catch (e) {
+          if (e.name === 'AbortError' && signal?.aborted) throw e;
+          log(`LRCLIB #1 Fehler: ${e.message}`, 'ERR');
+          return { list: [], networkErr: e.message };
+        }
+
+        // Step 2: cleaned /api/get
+        if (cTitle !== rawTitle || cArtist !== rawArtist) {
+          try {
+            const q2 = new URLSearchParams({ track_name: cTitle, artist_name: cArtist });
+            if (targetSec > 0) q2.set('duration', String(targetSec));
+            const r2 = await fetchJsonWithTimeout(`https://lrclib.net/api/get?${q2}`, signal);
+            log(`LRCLIB #2 /get (bereinigt) "${cArtist} – ${cTitle}" → HTTP ${r2.status}`);
+            if (r2.data && (r2.data.syncedLyrics || r2.data.plainLyrics)) {
+              addResults([r2.data]);
+              if (r2.data.syncedLyrics) return { list: Array.from(allCandidates.values()), networkErr: null };
+            }
+          } catch (e) {
+            if (e.name === 'AbortError' && signal?.aborted) throw e;
+          }
+        }
+
+        // Step 3: structured /api/search
+        try {
+          const q3 = new URLSearchParams({ track_name: cTitle, artist_name: cArtist });
+          const r3 = await fetchJsonWithTimeout(`https://lrclib.net/api/search?${q3}`, signal);
+          log(`LRCLIB #3 /search (track+artist) → HTTP ${r3.status}, ${Array.isArray(r3.data) ? r3.data.length : 0} Treffer`);
+          addResults(r3.data);
+        } catch (e) {
+          if (e.name === 'AbortError' && signal?.aborted) throw e;
+          log(`LRCLIB #3 Fehler: ${e.message}`, 'ERR');
+        }
+
+        // Step 4: broad /api/search?q=
+        if (!Array.from(allCandidates.values()).some(x => x.syncedLyrics)) {
+          try {
+            const q4 = new URLSearchParams({ q: `${cArtist} ${cTitle}` });
+            const r4 = await fetchJsonWithTimeout(`https://lrclib.net/api/search?${q4}`, signal);
+            log(`LRCLIB #4 /search?q= "${cArtist} ${cTitle}" → HTTP ${r4.status}, ${Array.isArray(r4.data) ? r4.data.length : 0} Treffer`);
+            addResults(r4.data);
+          } catch (e) {
+            if (e.name === 'AbortError' && signal?.aborted) throw e;
+          }
+        }
+
+        // Step 5: title only fallback
+        if (!allCandidates.size) {
+          try {
+            const q5 = new URLSearchParams({ q: cTitle });
+            const r5 = await fetchJsonWithTimeout(`https://lrclib.net/api/search?${q5}`, signal);
+            log(`LRCLIB #5 /search?q= "${cTitle}" → HTTP ${r5.status}, ${Array.isArray(r5.data) ? r5.data.length : 0} Treffer`);
+            addResults(r5.data);
+          } catch (e) {
+            if (e.name === 'AbortError' && signal?.aborted) throw e;
+          }
+        }
+
+        const list = Array.from(allCandidates.values()).sort(
+          (a, b) => scoreCandidate(b, targetSec, cTitle, cArtist) - scoreCandidate(a, targetSec, cTitle, cArtist)
+        );
+        return { list, networkErr: null };
+      }
+
+      async function fetchLyricsForTrack(track, bypassCache = false) {
+        if (!track) return;
+        const reqId = ++state.lyricsReqId;
+        if (state.lyricsAbort) state.lyricsAbort.abort();
+        state.lyricsAbort = new AbortController();
+
+        state.offsetMs = 0;
+        $('offsetDisplay').textContent = '0,0s';
+        state.lastActiveIdx = -1;
+
+        if (!bypassCache) {
+          const cached = getCachedLyrics(track);
+          if (cached && cached.lines?.length) {
+            applyLyrics(cached);
+            log(`Lyrics aus Cache: ${track.title} (${cached.mode})`);
+            return;
+          }
+        }
+
+        $('lyricsBadge').textContent = 'Lyrics: lädt…';
+        $('lyricsStatusText').textContent = `Suche bei LRCLIB nach „${cleanTrackTitle(track.title)}“…`;
+        $('lyricsContainer').innerHTML = '<p class="text-slate-400 text-lg animate-pulse">Suche Songtext bei LRCLIB…</p>';
+
+        try {
+          const { list, networkErr } = await findLyricsFromLrclib(track, state.lyricsAbort.signal);
+          if (reqId !== state.lyricsReqId) return;
+
+          state.candidates = list;
+          renderCandidates(list, track.durationMs);
+
+          if (!list.length) {
+            state.lyrics = { mode: 'none', lines: [], label: 'Kein Treffer' };
+            $('lyricsBadge').textContent = 'Lyrics: kein Treffer';
+            const reason = networkErr
+              ? `Netzwerk/CORS-Fehler zu lrclib.net: ${networkErr}`
+              : 'Bei LRCLIB kein passender Text gefunden. Probiere den Tab „Texte & LRCLIB“ für eine manuelle Suche oder eigenen Text.';
+            $('lyricsStatusText').textContent = networkErr ? 'LRCLIB nicht erreichbar' : 'Kein Treffer';
+            $('lyricsContainer').innerHTML = `<p class="text-amber-300 text-base max-w-lg mx-auto">${escapeHtml(reason)}</p>`;
+            return;
+          }
+
+          const best = candidateToLyricsPayload(list[0], track.durationMs);
+          if (!best) {
+            state.lyrics = { mode: 'none', lines: [], label: 'Leer' };
+            $('lyricsBadge').textContent = 'Lyrics: leer';
+            return;
+          }
+          saveCachedLyrics(track, best);
+          applyLyrics(best);
+          renderQueue();
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+          log(`Lyrics-Fehler: ${err.message}`, 'ERR');
+          $('lyricsStatusText').textContent = `Fehler: ${err.message}`;
+        }
+      }
+
+      function applyLyrics(payload) {
+        state.lyrics = payload;
+        state.lastActiveIdx = -1;
+        const badgeStyles = {
+          sync: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30',
+          plain: 'bg-amber-500/20 text-amber-300 border-amber-400/30',
+          instrumental: 'bg-sky-500/20 text-sky-300 border-sky-400/30',
+          none: 'bg-slate-800 text-slate-400 border-slate-700'
+        };
+        const badgeEl = $('lyricsBadge');
+        badgeEl.className = `text-[11px] font-mono px-2 py-0.5 rounded border ${badgeStyles[payload.mode] || badgeStyles.none}`;
+        badgeEl.textContent = payload.mode === 'sync' ? 'SYNC' : payload.mode === 'plain' ? 'PLAIN' : payload.mode.toUpperCase();
+        $('lyricsStatusText').textContent = `${payload.label || payload.mode} (${payload.lines.length} Zeilen)`;
+
+        const container = $('lyricsContainer');
+        container.innerHTML = '';
+        const fs = Number($('fontSizeSlider').value);
+        payload.lines.forEach((ln, idx) => {
+          const p = document.createElement('p');
+          p.className = 'lyric-line cursor-pointer leading-snug px-2';
+          p.dataset.idx = String(idx);
+          p.style.fontSize = `${fs}px`;
+          p.textContent = ln.text;
+          p.addEventListener('click', () => {
+            if (state.player && state.playbackSource === 'sdk' && payload.mode === 'sync') {
+              state.player.seek(ln.timeMs);
+            }
+          });
+          container.appendChild(p);
+        });
+      }
+
+      function renderCandidates(list, durationMs) {
+        const el = $('lrcCandidates');
+        if (!list.length) {
+          el.innerHTML = '<p class="text-slate-500">Keine Ergebnisse von LRCLIB.</p>';
+          return;
+        }
+        el.innerHTML = '';
+        list.slice(0, 15).forEach(item => {
+          const tag = item.syncedLyrics
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">SYNC</span>'
+            : item.plainLyrics
+              ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono">PLAIN</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-mono">INSTR</span>';
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2';
+          row.innerHTML = `
+            <div class="min-w-0">
+              <div class="font-medium truncate">${tag} ${escapeHtml(item.trackName)}</div>
+              <div class="text-xs text-slate-400 truncate">${escapeHtml(item.artistName)} · ${escapeHtml(item.albumName || '–')} · ${formatMs((item.duration || 0) * 1000)}</div>
+            </div>
+            <button class="pick-btn px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold shrink-0">Übernehmen</button>
+          `;
+          row.querySelector('.pick-btn').addEventListener('click', () => {
+            const payload = candidateToLyricsPayload(item, durationMs || state.durationMs);
+            if (!payload) return;
+            if (state.currentTrack) saveCachedLyrics(state.currentTrack, payload);
+            applyLyrics(payload);
+            switchTab('stage');
+            showAlert(`Text gewechselt auf: ${item.trackName} (${payload.mode.toUpperCase()})`, 'ok');
+          });
+          el.appendChild(row);
+        });
+      }
+
+      // ---------- LIVE SYNC LOOP ----------
+      function getCurrentPositionMs() {
+        if (state.playbackSource === 'none') return 0;
+        const raw = state.paused
+          ? state.lastSyncPosMs
+          : state.lastSyncPosMs + (performance.now() - state.lastSyncPerf);
+        return Math.max(0, state.durationMs ? Math.min(state.durationMs, raw) : raw);
+      }
+
+      function tick() {
+        const posMs = getCurrentPositionMs();
+        if (!state.isSeeking && state.durationMs > 0) {
+          $('seekBar').value = String(Math.round((posMs / state.durationMs) * 1000));
+        }
+        $('timeCurrent').textContent = formatMs(posMs);
+
+        if (state.lyrics && state.lyrics.lines.length && (state.lyrics.mode === 'sync' || state.lyrics.mode === 'plain')) {
+          const eff = posMs + state.offsetMs;
+          const lines = state.lyrics.lines;
+          let active = -1;
+          for (let i = 0; i < lines.length; i++) {
+            if (lines[i].timeMs <= eff) active = i;
+            else break;
+          }
+          if (active !== state.lastActiveIdx) {
+            state.lastActiveIdx = active;
+            const container = $('lyricsContainer');
+            const nodes = container.querySelectorAll('.lyric-line');
+            nodes.forEach((n, i) => {
+              n.classList.toggle('active', i === active);
+              n.classList.toggle('past', i < active);
+            });
+            if (active >= 0 && nodes[active]) {
+              const target = nodes[active];
+              const desiredTop = target.offsetTop - container.clientHeight / 2 + target.clientHeight / 2;
+              container.scrollTop = Math.max(0, desiredTop);
+            }
+          }
+        }
+
+        // Idle fallback poll every ~2.5s
+        state.remotePollCounter++;
+        if (state.remotePollCounter >= 25) {
+          state.remotePollCounter = 0;
+          pollRemoteIfIdle();
+        }
+      }
+
+      // ---------- TAP-TO-SYNC ----------
+      function tapLineNow() {
+        const ts = state.tapSync;
+        if (!ts) return;
+        const pos = Math.round(getCurrentPositionMs());
+        ts.stamped.push({ timeMs: pos, text: ts.lines[ts.idx] });
+        ts.idx++;
+        if (ts.idx >= ts.lines.length) {
+          const payload = { mode: 'sync', label: 'SYNC (manuell getappt)', lines: ts.stamped };
+          if (state.currentTrack) saveCachedLyrics(state.currentTrack, payload);
+          applyLyrics(payload);
+          state.tapSync = null;
+          $('btnTapNow').classList.add('hidden');
+          $('tapSyncStatus').classList.add('hidden');
+          showAlert('Alle Zeilen getappt und gespeichert!', 'ok');
+          switchTab('stage');
+          return;
+        }
+        $('tapSyncStatus').textContent = `Nächste Zeile (${ts.idx + 1}/${ts.lines.length}): „${ts.lines[ts.idx]}“ — drück T beim Einsatz!`;
+      }
+
+      // ---------- UI EVENTS ----------
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      $('btnLogin').addEventListener('click', startLogin);
+      $('btnReconnectSdk').addEventListener('click', () => {
+        if (!localStorage.getItem(LS.accessToken)) {
+          showAlert('Bitte erst einloggen.', 'warn');
+          return;
+        }
+        loadSpotifySdk();
+      });
+      $('btnLogout').addEventListener('click', () => {
+        clearTokens();
+        if (state.player) try { state.player.disconnect(); } catch {}
+        state.player = null;
+        state.deviceId = null;
+        setBadge($('authBadge'), 'bg-slate-500', 'Nicht eingeloggt');
+        setBadge($('sdkBadge'), 'bg-slate-500', 'SDK aus');
+        $('diagAccount').textContent = '–';
+        $('diagDevice').textContent = '–';
+        showAlert('Ausgeloggt und Tokens gelöscht.', 'info');
+      });
+
+      $('btnCopyRedirect').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(REDIRECT_URI);
+          showAlert('Redirect URI kopiert.', 'ok');
+        } catch {
+          $('redirectUriBox').select();
+          document.execCommand('copy');
+        }
+      });
+
+      $('btnUnlockAudio').addEventListener('click', () => {
+        if (state.player && typeof state.player.activateElement === 'function') {
+          state.player.activateElement();
+          $('autoplayBanner').classList.add('hidden');
+          log('activateElement() ausgeführt.');
+        }
+      });
+
+      $('btnTransferHere').addEventListener('click', transferFromPhone);
+      $('btnReloadLyrics').addEventListener('click', () => {
+        if (state.currentTrack) fetchLyricsForTrack(state.currentTrack, true);
+      });
+
+      function toggleFullscreen() {
+        const isFs = document.body.classList.toggle('stage-fullscreen');
+        $('btnExitFs').classList.toggle('hidden', !isFs);
+        if (isFs && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!isFs && document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+      $('btnFullscreen').addEventListener('click', toggleFullscreen);
+      $('btnExitFs').addEventListener('click', toggleFullscreen);
+
+      $('fontSizeSlider').addEventListener('input', e => {
+        const v = Number(e.target.value);
+        localStorage.setItem(LS.fontSize, String(v));
+        document.querySelectorAll('.lyric-line').forEach(el => { el.style.fontSize = `${v}px`; });
+      });
+
+      function adjustOffset(deltaMs) {
+        state.offsetMs += deltaMs;
+        $('offsetDisplay').textContent = `${(state.offsetMs / 1000).toFixed(1).replace('.', ',')}s`;
+        state.lastActiveIdx = -1;
+      }
+      $('btnOffsetMinus').addEventListener('click', () => adjustOffset(-200));
+      $('btnOffsetPlus').addEventListener('click', () => adjustOffset(200));
+
+      $('btnPlayPause').addEventListener('click', async () => {
+        if (state.player && state.playbackSource === 'sdk') {
+          try { state.player.activateElement?.(); } catch {}
+          state.player.togglePlay();
+        } else if (state.queue.length) {
+          playNextInQueue();
+        }
+      });
+      $('btnPrev').addEventListener('click', () => {
+        if (state.player && state.playbackSource === 'sdk') state.player.previousTrack();
+      });
+      $('btnNext').addEventListener('click', () => {
+        if (state.queue.length) playNextInQueue();
+        else if (state.player && state.playbackSource === 'sdk') state.player.nextTrack();
+      });
+
+      $('seekBar').addEventListener('input', () => { state.isSeeking = true; });
+      $('seekBar').addEventListener('change', async e => {
+        state.isSeeking = false;
+        const targetMs = Math.round((Number(e.target.value) / 1000) * state.durationMs);
+        if (state.player && state.playbackSource === 'sdk') {
+          await state.player.seek(targetMs);
+          state.lastSyncPosMs = targetMs;
+          state.lastSyncPerf = performance.now();
+        }
+      });
+
+      $('volumeSlider').addEventListener('input', e => {
+        const pct = Number(e.target.value);
+        $('volumeText').textContent = `${pct}%`;
+        localStorage.setItem(LS.volume, String(pct));
+        if (state.player) state.player.setVolume(pct / 100).catch(() => {});
+      });
+
+      $('searchForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const q = $('searchInput').value.trim();
+        if (q) searchSpotify(q);
+      });
+
+      $('btnPreloadQueue').addEventListener('click', async () => {
+        if (!state.queue.length) return;
+        showAlert(`Lade Texte für ${state.queue.length} Songs vor…`, 'info');
+        for (const t of state.queue) {
+          if (getCachedLyrics(t)) continue;
+          const { list } = await findLyricsFromLrclib(t, null);
+          if (list.length) {
+            const p = candidateToLyricsPayload(list[0], t.durationMs);
+            if (p) saveCachedLyrics(t, p);
+          }
+          await new Promise(r => setTimeout(r, 250));
+        }
+        renderQueue();
+        showAlert('Vorladen fertig.', 'ok');
+      });
+
+      $('btnExportQueue').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state.queue, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'karodeck-queue.json';
+        a.click();
+      });
+
+      $('importQueueInput').addEventListener('change', async e => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (!Array.isArray(data)) throw new Error('JSON ist keine Liste.');
+          state.queue = data;
+          saveQueue();
+          renderQueue();
+          showAlert(`${data.length} Songs importiert.`, 'ok');
+        } catch (err) {
+          showAlert(`Import-Fehler: ${err.message}`, 'error');
+        }
+      });
+
+      $('btnClearQueue').addEventListener('click', () => {
+        state.queue = [];
+        saveQueue();
+        renderQueue();
+      });
+
+      $('lrcSearchForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        const a = $('lrcArtistInput').value.trim();
+        const t = $('lrcTitleInput').value.trim();
+        if (!a && !t) return;
+        $('lrcCandidates').innerHTML = '<p class="text-slate-400">Suche läuft…</p>';
+        const { list, networkErr } = await findLyricsFromLrclib(
+          { artist: a, primaryArtist: a, title: t, durationMs: state.durationMs },
+          null
+        );
+        if (networkErr) {
+          $('lrcCandidates').innerHTML = `<p class="text-red-300">Netzwerkfehler: ${escapeHtml(networkErr)}</p>`;
+          return;
+        }
+        renderCandidates(list, state.durationMs);
+      });
+
+      $('btnApplyCustomLyrics').addEventListener('click', () => {
+        const raw = $('customLyricsInput').value.trim();
+        if (!raw) return;
+        const isLrc = /\[\d{1,3}:\d{2}/.test(raw);
+        const payload = isLrc
+          ? { mode: 'sync', label: 'SYNC (eigene LRC)', lines: parseLrc(raw) }
+          : { mode: 'plain', label: 'PLAIN (eigener Text)', lines: plainToLines(raw, state.durationMs) };
+        if (state.currentTrack) saveCachedLyrics(state.currentTrack, payload);
+        applyLyrics(payload);
+        switchTab('stage');
+      });
+
+      $('btnStartTapSync').addEventListener('click', () => {
+        const lines = $('customLyricsInput').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (!lines.length) {
+          showAlert('Füg erst die Textzeilen ins Feld ein.', 'warn');
+          return;
+        }
+        state.tapSync = { lines, idx: 0, stamped: [] };
+        $('btnTapNow').classList.remove('hidden');
+        $('tapSyncStatus').classList.remove('hidden');
+        $('tapSyncStatus').textContent = `Starte die Musik und drück Taste „T“ bei Zeile 1: „${lines[0]}“`;
+      });
+      $('btnTapNow').addEventListener('click', tapLineNow);
+
+      $('btnClearLog').addEventListener('click', () => { $('diagLog').textContent = ''; });
+      $('btnTestLrclib').addEventListener('click', async () => {
+        log('Starte LRCLIB-Verbindungstest (Linkin Park – Numb)…');
+        const res = await findLyricsFromLrclib({ artist: 'Linkin Park', primaryArtist: 'Linkin Park', title: 'Numb', durationMs: 185000 }, null);
+        if (res.networkErr) {
+          showAlert(`LRCLIB blockiert/offline: ${res.networkErr}`, 'error');
+        } else {
+          showAlert(`LRCLIB erreichbar! ${res.list.length} Treffer gefunden.`, 'ok');
+        }
+      });
+
+      window.addEventListener('keydown', e => {
+        const tag = (e.target?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          $('btnPlayPause').click();
+        } else if (e.key === 'f' || e.key === 'F') {
+          toggleFullscreen();
+        } else if (e.key === '[') {
+          adjustOffset(-200);
+        } else if (e.key === ']') {
+          adjustOffset(200);
+        } else if ((e.key === 't' || e.key === 'T') && state.tapSync) {
+          e.preventDefault();
+          tapLineNow();
+        }
+      });
+
+      // ---------- BOOT ----------
+      (async function boot() {
+        checkEnvironment();
+        $('clientIdInput').value = localStorage.getItem(LS.clientId) || DEFAULT_CLIENT_ID;
+        const savedVol = localStorage.getItem(LS.volume);
+        if (savedVol) {
+          $('volumeSlider').value = savedVol;
+          $('volumeText').textContent = `${savedVol}%`;
+        }
+        const savedFs = localStorage.getItem(LS.fontSize);
+        if (savedFs) $('fontSizeSlider').value = savedFs;
+
+        loadQueue();
+        await handleOAuthCallback();
+
+        const token = await getValidToken();
+        if (token) {
+          await fetchProfile();
+          loadSpotifySdk();
+        } else {
+          log('Kein Token gespeichert → bitte unter „Setup & Diagnose“ einloggen.');
+          switchTab('setup');
+        }
+        setInterval(tick, 100);
+      })();
+    })();
+  </script>
+</body>
+</html>
